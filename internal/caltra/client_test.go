@@ -57,7 +57,7 @@ func TestRequestsDoNotFollowRedirectsOrExposeErrorBodies(t *testing.T) {
 			return
 		}
 		w.WriteHeader(http.StatusConflict)
-		_, _ = fmt.Fprint(w, `{"code":"tool_grant_required","detail":"sensitive agent instructions"}`)
+		_, _ = fmt.Fprint(w, `{"code":"tool_grant_required","detail":"sensitive organization details"}`)
 	}))
 	defer server.Close()
 
@@ -65,12 +65,12 @@ func TestRequestsDoNotFollowRedirectsOrExposeErrorBodies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = client.HostedAgent(context.Background(), "redirect")
+	_, err = client.Organization(context.Background(), "redirect")
 	var problem *HTTPError
 	if !errors.As(err, &problem) || problem.Status != http.StatusTemporaryRedirect {
 		t.Fatalf("expected redirect error, got %v", err)
 	}
-	_, err = client.HostedAgent(context.Background(), "conflict")
+	_, err = client.Organization(context.Background(), "conflict")
 	if !errors.As(err, &problem) || problem.Status != http.StatusConflict ||
 		problem.Code != "tool_grant_required" || strings.Contains(err.Error(), "sensitive") {
 		t.Fatalf("expected sanitized conflict error, got %v", err)
@@ -89,11 +89,11 @@ func TestOnlyManagementObjectNotFoundCanRemoveState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = client.HostedAgent(context.Background(), "missing-object")
+	_, err = client.Organization(context.Background(), "missing-object")
 	if !IsNotFound(err) {
 		t.Fatalf("expected a missing Caltra object response, got %v", err)
 	}
-	_, err = client.HostedAgent(context.Background(), "missing-route")
+	_, err = client.Organization(context.Background(), "missing-route")
 	if IsNotFound(err) {
 		t.Fatalf("a missing API endpoint must leave Terraform state in place")
 	}

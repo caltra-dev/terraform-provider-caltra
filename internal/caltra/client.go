@@ -85,50 +85,8 @@ func (c *Client) UpdateOrganization(ctx context.Context, id string, update Updat
 	return result, err
 }
 
-func (c *Client) HostedAgent(ctx context.Context, id string) (HostedAgent, error) {
-	var result HostedAgent
-	err := c.request(ctx, http.MethodGet, agentPath(id), nil, &result)
-	return result, err
-}
-
-func (c *Client) CreateHostedAgent(ctx context.Context, create CreateHostedAgent) (HostedAgent, error) {
-	var result HostedAgent
-	err := c.request(ctx, http.MethodPost, "/hosted-agents", create, &result)
-	return result, err
-}
-
-func (c *Client) UpdateHostedAgent(ctx context.Context, id string, settings HostedAgentSettings) (HostedAgent, error) {
-	var result HostedAgent
-	err := c.request(ctx, http.MethodPatch, agentPath(id), settings, &result)
-	return result, err
-}
-
-func (c *Client) DeleteHostedAgent(ctx context.Context, id string) error {
-	return c.request(ctx, http.MethodDelete, agentPath(id), nil, nil)
-}
-
-func (c *Client) DefaultAgent(ctx context.Context, id string) (DefaultAgent, error) {
-	var result DefaultAgent
-	err := c.request(ctx, http.MethodGet, organizationPath(id)+"/default-agent", nil, &result)
-	return result, err
-}
-
-func (c *Client) SetDefaultAgent(ctx context.Context, id string, update SetDefaultAgent) (DefaultAgent, error) {
-	var result DefaultAgent
-	err := c.request(ctx, http.MethodPut, organizationPath(id)+"/default-agent", update, &result)
-	return result, err
-}
-
-func (c *Client) ClearDefaultAgent(ctx context.Context, id string) error {
-	return c.request(ctx, http.MethodDelete, organizationPath(id)+"/default-agent", nil, nil)
-}
-
 func organizationPath(id string) string {
 	return "/organizations/" + url.PathEscape(id)
-}
-
-func agentPath(id string) string {
-	return "/hosted-agents/" + url.PathEscape(id)
 }
 
 func (c *Client) request(ctx context.Context, method, path string, input, output any) error {
