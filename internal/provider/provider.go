@@ -87,8 +87,6 @@ func (p *caltraProvider) Configure(ctx context.Context, req provider.ConfigureRe
 func (p *caltraProvider) Resources(_ context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		func() resource.Resource { return &organizationResource{} },
-		func() resource.Resource { return &hostedAgentResource{} },
-		func() resource.Resource { return &defaultAgentResource{} },
 	}
 }
 

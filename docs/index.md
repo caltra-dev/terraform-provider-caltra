@@ -1,12 +1,12 @@
 ---
 page_title: "Caltra Provider"
 description: |-
-  Manage Caltra organization settings, system-owned hosted agents, and the organization default agent.
+  Manage Caltra organization settings.
 ---
 
 # Caltra Provider
 
-The Caltra provider manages existing organization settings, system-owned hosted agents in existing workspaces and the organization default agent assignment.
+The Caltra provider manages existing organization settings. Applications provision hosted agents and agent identities at runtime through the Caltra server API; version 0.2.0 removed the `caltra_hosted_agent` and `caltra_organization_default_agent` resources.
 
 ## Configuration
 
@@ -19,7 +19,7 @@ terraform {
   required_providers {
     caltra = {
       source  = "caltra-dev/caltra"
-      version = "~> 0.1.0"
+      version = "~> 0.2.0"
     }
   }
 }
