@@ -1,12 +1,12 @@
 ---
 page_title: "Caltra Provider"
 description: |-
-  Manage Caltra organization settings.
+  Manage Caltra organization settings and Codex runtimes.
 ---
 
 # Caltra Provider
 
-The Caltra provider manages existing organization settings. Applications provision hosted agents and agent identities at runtime through the Caltra server API; version 0.2.0 removed the `caltra_hosted_agent` and `caltra_organization_default_agent` resources.
+The Caltra provider manages existing organization settings and [Codex runtimes](resources/codex_runtime.md). Create the user or agent identity in Caltra before provisioning its runtime.
 
 ## Configuration
 
@@ -19,7 +19,6 @@ terraform {
   required_providers {
     caltra = {
       source  = "caltra-dev/caltra"
-      version = "~> 0.2.0"
     }
   }
 }

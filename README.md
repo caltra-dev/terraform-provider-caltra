@@ -1,6 +1,6 @@
 # Caltra Terraform provider
 
-Manage settings for an existing Caltra organization with Terraform. Applications provision hosted agents and agent identities at runtime through the Caltra server API.
+Manage an existing organization and [Codex runtimes](docs/resources/codex_runtime.md) for existing workspace principals with Terraform. See the [sandbox example](examples/codex-runtime/main.tf).
 
 The provider source address is `caltra-dev/caltra`. Set `CALTRA_API_TOKEN` in the Terraform process environment to a scoped management token. Use a read-only token when a workflow only needs to plan. The API URL defaults to `https://api.caltra.dev` and can be set with `CALTRA_API_URL` or the provider's `api_url` argument.
 
