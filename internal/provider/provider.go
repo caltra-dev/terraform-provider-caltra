@@ -41,7 +41,7 @@ func (p *caltraProvider) Metadata(_ context.Context, _ provider.MetadataRequest,
 
 func (p *caltraProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Manage Caltra organizations, hosted agents, and default agent assignments.",
+		Description: "Manage Caltra organizations and Codex runtimes.",
 		Attributes: map[string]schema.Attribute{
 			"api_url": schema.StringAttribute{
 				Optional:    true,
@@ -87,6 +87,7 @@ func (p *caltraProvider) Configure(ctx context.Context, req provider.ConfigureRe
 func (p *caltraProvider) Resources(_ context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		func() resource.Resource { return &organizationResource{} },
+		func() resource.Resource { return &codexResource{} },
 	}
 }
 
