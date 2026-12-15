@@ -19,8 +19,14 @@ import (
 // Exercise the real framework protocol, including nested block nulls, plan
 // defaults, set order, drift refresh and an import without prior state.
 func TestCodexLifecycle(t *testing.T) {
+	// The full release suite sets CALTRA_PROVIDER_BINARY to the provider
+	// unpacked from a built release archive, so it tests that exact binary.
+	artifact := os.Getenv("CALTRA_PROVIDER_BINARY")
 	tf, err := exec.LookPath("terraform")
 	if err != nil {
+		if artifact != "" {
+			t.Fatal("Terraform CLI is required to test a release artifact")
+		}
 		t.Skip("Terraform CLI unavailable")
 	}
 	dir := t.TempDir()
@@ -28,9 +34,15 @@ func TestCodexLifecycle(t *testing.T) {
 	if err = os.Mkdir(bin, 0700); err != nil {
 		t.Fatal(err)
 	}
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, "terraform-provider-caltra"), "../..")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v %s", err, out)
+	if artifact != "" {
+		if err = os.Symlink(artifact, filepath.Join(bin, "terraform-provider-caltra")); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		build := exec.Command("go", "build", "-o", filepath.Join(bin, "terraform-provider-caltra"), "../..")
+		if out, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("build: %v %s", err, out)
+		}
 	}
 	write := func(name, contents string) {
 		t.Helper()
