@@ -1,5 +1,5 @@
 // Package release resolves whether a change publishes a provider version and
-// how that release is verified. It is the only parser of Release-Mode trailers.
+// how that release is verified. It is the only parser of Release-Mode declarations.
 package release
 
 import (
@@ -66,19 +66,20 @@ func (g Git) run(stdin string, args ...string) (string, error) {
 	return stdout.String(), nil
 }
 
-// ParseMode reads the Release-Mode trailers of a commit message or pull
-// request description with git interpret-trailers. A missing, unknown or
-// conflicting declaration is an error.
-func (g Git) ParseMode(message string) (Mode, error) {
-	message = strings.ReplaceAll(message, "\r\n", "\n")
-	out, err := g.run(message, "interpret-trailers", "--parse")
-	if err != nil {
-		return "", err
-	}
+// modeLine is the declaration prefix. Only a line that starts with it counts;
+// it may appear anywhere in the message, so footers that GitHub appends to a
+// squash commit (such as "---------" and Co-authored-by lines) do not hide it.
+const modeLine = "Release-Mode:"
+
+// ParseMode reads the Release-Mode declaration of a commit message or pull
+// request description. A missing, unknown or conflicting declaration is an
+// error.
+func ParseMode(message string) (Mode, error) {
 	var found []Mode
-	for _, line := range strings.Split(out, "\n") {
-		key, value, ok := strings.Cut(line, ":")
-		if !ok || !strings.EqualFold(strings.TrimSpace(key), "Release-Mode") {
+	for _, line := range strings.Split(message, "\n") {
+		line = strings.TrimRight(line, "\r")
+		value, ok := strings.CutPrefix(line, modeLine)
+		if !ok {
 			continue
 		}
 		switch mode := Mode(strings.TrimSpace(value)); mode {
@@ -89,11 +90,11 @@ func (g Git) ParseMode(message string) (Mode, error) {
 		}
 	}
 	if len(found) == 0 {
-		return "", errors.New("missing Release-Mode trailer: end the description with a final paragraph \"Release-Mode: fast\" or \"Release-Mode: full\"")
+		return "", errors.New("missing Release-Mode declaration: add a line that starts with \"Release-Mode: fast\" or \"Release-Mode: full\"")
 	}
 	for _, mode := range found[1:] {
 		if mode != found[0] {
-			return "", errors.New("conflicting Release-Mode trailers: declare exactly one of fast or full")
+			return "", errors.New("conflicting Release-Mode declarations: declare exactly one of fast or full")
 		}
 	}
 	return found[0], nil
@@ -202,7 +203,7 @@ func (g Git) PullRequest(base, head, description string) (Result, error) {
 	if err := g.unpublished(version); err != nil {
 		return Result{}, err
 	}
-	mode, err := g.ParseMode(description)
+	mode, err := ParseMode(description)
 	if err != nil {
 		return Result{}, fmt.Errorf("this pull request changes %s to %s: %w", VersionFile, version, err)
 	}
@@ -211,7 +212,7 @@ func (g Git) PullRequest(base, head, description string) (Result, error) {
 }
 
 // Push resolves a push to main. Every commit in before..after that changes the
-// release version must carry a Release-Mode trailer; any full wins.
+// release version must carry a Release-Mode line; any full wins.
 func (g Git) Push(before, after string) (Result, error) {
 	after, err := g.commit(after)
 	if err != nil {
@@ -244,7 +245,7 @@ func (g Git) Push(before, after string) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		mode, err := g.ParseMode(message)
+		mode, err := ParseMode(message)
 		if err != nil {
 			return Result{}, fmt.Errorf("commit %s changes %s: %w", commit, VersionFile, err)
 		}

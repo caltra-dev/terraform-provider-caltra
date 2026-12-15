@@ -1,8 +1,9 @@
 name: Release provider
 
 # A merged change that increases VERSION publishes that provider version. The
-# commit that changes VERSION must end with a Release-Mode trailer (the squash
-# merge carries the PR description). Tags are created by this workflow only.
+# commit that changes VERSION must have a line starting with "Release-Mode:"
+# (the squash merge carries the PR description). Tags are created by this
+# workflow only.
 on:
   push:
     branches: [main]

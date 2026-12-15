@@ -3,7 +3,7 @@ name: Validate
 on:
   pull_request:
     # edited re-runs the check after a description change, so adding the
-    # Release-Mode trailer fixes the status without a new commit.
+    # Release-Mode line fixes the status without a new commit.
     types: [opened, synchronize, reopened, edited]
 
 permissions:
