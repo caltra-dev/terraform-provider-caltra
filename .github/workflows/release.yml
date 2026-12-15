@@ -167,7 +167,8 @@ jobs:
       - name: Run the full suite against the release binary
         env:
           TF_ACC: '1'
-        run: TF_ACC_TERRAFORM_PATH="$(command -v terraform)" go test -race -count=1 ./...
+        # -v shows that TestCodexLifecycle ran against the release binary.
+        run: TF_ACC_TERRAFORM_PATH="$(command -v terraform)" go test -race -count=1 -v ./...
 
   publish:
     needs: [resolve, build, full-suite]
