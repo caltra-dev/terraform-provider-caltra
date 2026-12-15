@@ -105,12 +105,28 @@ func TestPullRequest(t *testing.T) {
 	r := newRepo(t)
 	bootstrap := r.commit("Initial", map[string]string{"main.go": "package main\n"})
 	base := r.commit("Record the current release", map[string]string{VersionFile: "0.3.0\n"})
-	r.git("tag", "v0.3.0")
 
-	// Introducing VERSION records the current release and publishes nothing.
+	// Without VERSION or tags, introducing the file publishes nothing.
+	if got, err := r.PullRequest(bootstrap, base, ""); err != nil || got.Release {
+		t.Fatalf("introducing VERSION without tags: %+v, %v", got, err)
+	}
+	r.git("tag", "v0.2.0", bootstrap)
+	r.git("tag", "v0.3.0", bootstrap)
+	r.git("tag", "vnext", bootstrap)
+	// Introducing VERSION at the latest published tag publishes nothing.
 	if got, err := r.PullRequest(bootstrap, base, ""); err != nil || got.Release || got.Mode != None {
 		t.Fatalf("introducing VERSION: %+v, %v", got, err)
 	}
+	// Introducing it above the latest tag is a release that needs a trailer.
+	r.git("checkout", "-q", "-b", "intro", bootstrap)
+	intro := r.commit("Introduce at 0.4.0", map[string]string{VersionFile: "0.4.0\n"})
+	if _, err := r.PullRequest(bootstrap, intro, footer); err == nil || !strings.Contains(err.Error(), "missing") {
+		t.Fatalf("introducing a new version without a trailer: %v", err)
+	}
+	if got, err := r.PullRequest(bootstrap, intro, footer+"Release-Mode: fast"); err != nil || got.Mode != Fast {
+		t.Fatalf("introducing a new version: %+v, %v", got, err)
+	}
+	r.git("checkout", "-q", "main")
 	code := r.commit("Change code", map[string]string{"main.go": "package main\n\nfunc main() {}\n"})
 	if got, err := r.PullRequest(base, code, "no trailer"); err != nil || got.Release {
 		t.Fatalf("code-only change: %+v, %v", got, err)
@@ -151,10 +167,9 @@ func TestPullRequest(t *testing.T) {
 
 func TestPush(t *testing.T) {
 	r := newRepo(t)
-	r.commit("Initial", nil)
-	introduced := r.commit("Record the current release", map[string]string{VersionFile: "0.3.0\n"})
+	first := r.commit("Initial", nil)
 	r.git("tag", "v0.3.0")
-	first := r.git("rev-list", "--max-parents=0", "HEAD")
+	introduced := r.commit("Record the current release", map[string]string{VersionFile: "0.3.0\n"})
 
 	if got, err := r.Push(first, introduced); err != nil || got.Release {
 		t.Fatalf("introducing VERSION: %+v, %v", got, err)

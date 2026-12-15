@@ -139,15 +139,36 @@ func (g Git) version(rev string) (version string, ok bool, err error) {
 	return version, true, nil
 }
 
-// triggers reports whether moving from base to head publishes a version. An
-// introduced VERSION file only records the current release; a lower version
-// is an error.
+// latestTag returns the highest published vMAJOR.MINOR.PATCH tag, if any.
+func (g Git) latestTag() (string, bool, error) {
+	out, err := g.run("", "tag", "--list", "v*")
+	if err != nil {
+		return "", false, err
+	}
+	var best string
+	var bestVersion [3]int
+	for _, tag := range strings.Fields(out) {
+		v, err := ParseVersion(strings.TrimPrefix(tag, "v"))
+		if err == nil && (best == "" || compare(v, bestVersion) > 0) {
+			best, bestVersion = tag[1:], v
+		}
+	}
+	return best, best != "", nil
+}
+
+// triggers reports whether moving from base to head publishes a version. When
+// base has no VERSION file, the latest published tag is the previous version,
+// so introducing the file at the current release publishes nothing. A lower
+// version is an error.
 func (g Git) triggers(base, head string) (bool, string, error) {
 	next, ok, err := g.version(head)
 	if err != nil || !ok {
 		return false, "", err
 	}
 	prev, ok, err := g.version(base)
+	if err == nil && !ok {
+		prev, ok, err = g.latestTag()
+	}
 	if err != nil || !ok || prev == next {
 		return false, next, err
 	}
