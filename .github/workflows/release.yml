@@ -1,27 +1,74 @@
 name: Release provider
 
+# A merged change that increases VERSION publishes that provider version. The
+# commit that changes VERSION must end with a Release-Mode trailer (the squash
+# merge carries the PR description). Tags are created by this workflow only.
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+    inputs:
+      release_mode:
+        description: 'Release mode: fast or full (required, no default)'
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: provider-release-${{ github.ref }}
+  group: provider-release
   cancel-in-progress: false
 
 jobs:
-  release:
+  resolve:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.resolve.outputs.release }}
+      release_mode: ${{ steps.resolve.outputs.release_mode }}
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      commit: ${{ steps.resolve.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Verify the release tag is in main
-        run: git merge-base --is-ancestor HEAD origin/main
+          fetch-tags: true
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Resolve release and Release-Mode
+        id: resolve
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          RELEASE_MODE: ${{ inputs.release_mode }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Releases run only from main, not $GITHUB_REF"
+            exit 1
+          fi
+          if [ "$EVENT" = workflow_dispatch ]; then
+            go run ./tools/release dispatch --head "$GITHUB_SHA" --mode "$RELEASE_MODE"
+          else
+            go run ./tools/release push --before "$BEFORE" --after "$GITHUB_SHA"
+          fi
+
+  build:
+    needs: resolve
+    if: needs.resolve.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.resolve.outputs.version }}
+      TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -31,11 +78,132 @@ jobs:
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.PASSPHRASE }}
-      - name: Build and publish signed provider archives
+      # GoReleaser reads the version from a tag at HEAD. The local tag is never
+      # pushed; the publish job creates the public tag with the release.
+      - name: Tag the release commit locally
+        run: git tag "$TAG"
+      - name: Build signed provider archives
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.2
-          args: release --clean
+          args: release --clean --skip=publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GPG_FINGERPRINT: ${{ steps.gpg.outputs.fingerprint }}
+      - name: Collect release assets
+        env:
+          GPG_FINGERPRINT: ${{ steps.gpg.outputs.fingerprint }}
+        run: |
+          name="terraform-provider-caltra_$VERSION"
+          mkdir release
+          cp dist/"$name"_*.zip dist/"$name"_SHA256SUMS dist/"$name"_SHA256SUMS.sig release/
+          cp terraform-registry-manifest.json release/"$name"_manifest.json
+          (cd release && sha256sum -c "$name"_SHA256SUMS)
+          gpg --armor --export "$GPG_FINGERPRINT" > signing-key.asc
+          ls -l release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: release/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signing-key
+          path: signing-key.asc
+          if-no-files-found: error
+
+  # Release-Mode: full tests the exact archives that will be published, on
+  # native runners for each Linux architecture, before publication.
+  full-suite:
+    needs: [resolve, build]
+    if: needs.resolve.outputs.release_mode == 'full'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.14.7
+          terraform_wrapper: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signing-key
+          path: ${{ runner.temp }}/key
+      - name: Verify signature and checksums
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          name="terraform-provider-caltra_$VERSION"
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --import "$RUNNER_TEMP/key/signing-key.asc"
+          gpg --batch --verify "$name"_SHA256SUMS.sig "$name"_SHA256SUMS
+          sha256sum -c "$name"_SHA256SUMS
+      - name: Unpack the release archive
+        run: |
+          mkdir "$RUNNER_TEMP/provider"
+          unzip -q "$RUNNER_TEMP/release/terraform-provider-caltra_${VERSION}_linux_${{ matrix.arch }}.zip" -d "$RUNNER_TEMP/provider"
+          binary="$RUNNER_TEMP/provider/terraform-provider-caltra_v$VERSION"
+          test -x "$binary"
+          echo "CALTRA_PROVIDER_BINARY=$binary" >> "$GITHUB_ENV"
+      - name: Run the full suite against the release binary
+        env:
+          TF_ACC: '1'
+        # -v shows that TestCodexLifecycle ran against the release binary.
+        run: TF_ACC_TERRAFORM_PATH="$(command -v terraform)" go test -race -count=1 -v ./...
+
+  publish:
+    needs: [resolve, build, full-suite]
+    # full-suite is skipped in fast mode; in full mode it must succeed.
+    if: >-
+      !cancelled() &&
+      needs.resolve.outputs.release == 'true' &&
+      needs.build.result == 'success' &&
+      (needs.full-suite.result == 'success' ||
+       (needs.full-suite.result == 'skipped' && needs.resolve.outputs.release_mode == 'fast'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.resolve.outputs.tag }}
+      COMMIT: ${{ needs.resolve.outputs.commit }}
+      RELEASE_MODE: ${{ needs.resolve.outputs.release_mode }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release
+      - name: Publish the GitHub release
+        run: |
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG already exists"
+            exit 1
+          fi
+          # Creating the release creates the tag at the built commit; the
+          # Terraform Registry ingests the published release.
+          gh release create "$TAG" release/* \
+            --target "$COMMIT" \
+            --title "$TAG" \
+            --generate-notes
+          echo "Published $TAG ($RELEASE_MODE mode) from $COMMIT" >> "$GITHUB_STEP_SUMMARY"
