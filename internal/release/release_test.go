@@ -10,30 +10,38 @@ import (
 
 const footer = "Summary.\r\n\r\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\r\n\r\n"
 
+// squash is the commit message GitHub builds from a PR body when the branch
+// commits carry co-author trailers: its footer follows the declaration.
+const squash = "Title (#4)\r\n\r\n" + footer + "Release-Mode: fast\r\n\r\n---------\r\n\r\nCo-authored-by: A <a@example.com>\r\n"
+
 func TestParseMode(t *testing.T) {
-	g := Git{Dir: t.TempDir()}
 	cases := []struct {
 		name, message string
 		want          Mode
 		err           string
 	}{
+		{"real squash shape with GitHub footer", squash, Fast, ""},
 		{"fast after footer with CRLF", footer + "Release-Mode: fast\r\n", Fast, ""},
 		{"full", "Title\n\nRelease-Mode: full\n", Full, ""},
+		{"middle of the description", "Title\n\nRelease-Mode: full\n\n## Details\n\nMore prose.\n", Full, ""},
+		{"no trailing newline", "Release-Mode: fast", Fast, ""},
 		{"repeated value", "Title\n\nRelease-Mode: full\nRelease-Mode: full\n", Full, ""},
-		{"case-insensitive key", "Title\n\nrelease-mode: fast\n", Fast, ""},
 		{"with other trailers", "Title\n\nCo-Authored-By: A <a@example.com>\nRelease-Mode: fast\n", Fast, ""},
 		{"missing", footer, "", "missing"},
 		{"empty", "", "", "missing"},
-		{"not final paragraph", "Title\n\nRelease-Mode: fast\n\nMore prose.\n", "", "missing"},
-		{"inside prose", "We use Release-Mode: fast here.\n", "", "missing"},
+		{"mid-line mention only", "We use Release-Mode: fast here.\n", "", "missing"},
+		{"indented", "  Release-Mode: fast\n", "", "missing"},
+		{"lowercase key", "release-mode: fast\n", "", "missing"},
+		{"inline code mention", "Set `Release-Mode: full` for risky changes.\n", "", "missing"},
 		{"unknown", "Title\n\nRelease-Mode: quick\n", "", "unknown"},
 		{"wrong case value", "Title\n\nRelease-Mode: Fast\n", "", "unknown"},
 		{"empty value", "Title\n\nRelease-Mode:\n", "", "unknown"},
 		{"conflicting", "Title\n\nRelease-Mode: fast\nRelease-Mode: full\n", "", "conflicting"},
+		{"conflicting across paragraphs", "Release-Mode: full\n\nProse.\n\nRelease-Mode: fast\n", "", "conflicting"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := g.ParseMode(c.message)
+			got, err := ParseMode(c.message)
 			if c.err != "" {
 				if err == nil || !strings.Contains(err.Error(), c.err) {
 					t.Fatalf("want error containing %q, got %v (%q)", c.err, err, got)
@@ -137,6 +145,9 @@ func TestPullRequest(t *testing.T) {
 	}
 
 	bump := r.commit("Release 0.4.0", map[string]string{VersionFile: "0.4.0\n"})
+	if got, err := r.PullRequest(base, bump, squash); err != nil || got.Mode != Fast {
+		t.Fatalf("squash-shaped description: %+v, %v", got, err)
+	}
 	got, err := r.PullRequest(base, bump, footer+"Release-Mode: full\r\n")
 	if err != nil || !got.Release || got.Mode != Full || got.Version != "0.4.0" || got.Commit != bump {
 		t.Fatalf("bump: %+v, %v", got, err)
@@ -179,7 +190,7 @@ func TestPush(t *testing.T) {
 		t.Fatalf("code-only push: %+v, %v", got, err)
 	}
 
-	fast := r.commit("Release 0.4.0\n\n"+footer+"Release-Mode: fast", map[string]string{VersionFile: "0.4.0\n"})
+	fast := r.commit(squash, map[string]string{VersionFile: "0.4.0\n"})
 	got, err := r.Push(code, fast)
 	if err != nil || !got.Release || got.Mode != Fast || got.Version != "0.4.0" || got.Commit != fast {
 		t.Fatalf("fast: %+v, %v", got, err)
